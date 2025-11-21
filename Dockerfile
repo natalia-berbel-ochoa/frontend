@@ -1,30 +1,30 @@
-FROM ghcr.io/jqlang/jq:latest AS jq-stage
+# Dockerfile de ejemplo para Frontend (Vaadin)
 
-FROM eclipse-temurin:21-jdk AS build
-COPY --from=jq-stage /jq /usr/bin/jq
-# Test that jq works after copying
-RUN jq --version
+FROM eclipse-temurin:17-jdk
 
-ENV HOME=/app
-RUN mkdir -p $HOME
-WORKDIR $HOME
-COPY . $HOME
+LABEL maintainer="Universidad Francisco de Vitoria"
+LABEL description="Frontend Vaadin para Sistema Pokémon - P14"
 
-# If you have a Vaadin Pro key, pass it as a secret with id "proKey":
-#
-#   $ docker build --secret id=proKey,src=$HOME/.vaadin/proKey .
-#
-# If you have a Vaadin Offline key, pass it as a secret with id "offlineKey":
-#
-#   $ docker build --secret id=offlineKey,src=$HOME/.vaadin/offlineKey .
+RUN apt-get update && \
+    apt-get install -y curl && \
+    rm -rf /var/lib/apt/lists/*
 
-RUN --mount=type=cache,target=/root/.m2 \
-    --mount=type=secret,id=proKey \
-    --mount=type=secret,id=offlineKey \
-    sh -c 'PRO_KEY=$(jq -r ".proKey // empty" /run/secrets/proKey 2>/dev/null || echo "") && \
-    OFFLINE_KEY=$(cat /run/secrets/offlineKey 2>/dev/null || echo "") && \
-    ./mvnw clean package -Pproduction -DskipTests -Dvaadin.proKey=${PRO_KEY} -Dvaadin.offlineKey=${OFFLINE_KEY}'
+WORKDIR /app
 
-FROM eclipse-temurin:21-jre-alpine
-COPY --from=build /app/target/*.jar app.jar
-ENTRYPOINT ["java", "-jar", "/app.jar", "--spring.profiles.active=prod"]
+# OJO: usa el nombre real del jar que has generado
+COPY target/pokemon-frontend-1.0-SNAPSHOT.jar app.jar
+
+RUN groupadd -r pokemon && useradd -r -g pokemon pokemon
+RUN chown pokemon:pokemon /app
+USER pokemon
+
+EXPOSE 8080
+
+ENV JAVA_OPTS="-Xmx768m -Xms512m"
+ENV SPRING_PROFILES_ACTIVE=docker
+
+# Puedes dejar esto si quieres, pero ya no es crítico:
+ENV VAADIN_FRONTEND_HOTDEPLOY=false
+
+# 🔴 IMPORTANTE: forzamos producción y desactivamos devmode con propiedades JVM
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -Dvaadin.productionMode=true -Dvaadin.devmode.enabled=false -jar app.jar"]
